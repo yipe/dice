@@ -63,6 +63,17 @@ describe("an attack gated on any of several rows (`after.of` lists them)", () =>
     expect(occurs(t, "g")).toBeCloseTo(1 - P.miss, 12);
   });
 
+  it("opens on a save row under 'damage' only where the save dealt some", () => {
+    // A pass halves 1 to 0: only a failure (0.55) deals damage.
+    const save = d20.plus(3).dc(15).onSaveFailure(flat(1)).saveHalf();
+    const fail = 0.55;
+    expect(occurs(Turn.from({ attacks: [row("s", save), gated({ of: "s", landing: "damage" })] }), "g")).toBeCloseTo(fail, 12);
+    const list = Turn.from({ attacks: [row("a"), row("s", save), gated({ of: ["a", "s"], landing: "damage" })] });
+    expect(occurs(list, "g")).toBeCloseTo(1 - P.miss * (1 - fail), 12);
+    // 'any' reads that the save happened, whatever it dealt.
+    expect(occurs(Turn.from({ attacks: [row("s", save), gated({ of: "s", landing: "any" })] }), "g")).toBeCloseTo(1, 12);
+  });
+
   it("is the same gate, bit for bit, as one name when the list has one", () => {
     for (const landing of ["hit", "damage", "crit", "any"] as const) {
       const attacks = [row("a"), row("b")];

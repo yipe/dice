@@ -2331,6 +2331,8 @@ export function buildPlan(
       }
       if (parent !== undefined) {
         if (parent >= index) fail("unknown-id", of, `Attack "${id}" happens after "${of}", which does not come before it.`);
+        // A save row lands for a damage gate only where it dealt some, which its draws say once the kind is declared.
+        if (after.landing === "damage" && isSaveRow(of)) saveSlices(of, "damage");
         // A crit is an attack roll's: a save or a plain roll has none, so a crit gate over one would never open on it.
         if (after.landing === "crit" && slicesOf(of) === null) {
           fail("not-an-attack", id, `Attack "${id}" happens after a crit of "${of}", which rolls no attack.`);
