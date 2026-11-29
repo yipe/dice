@@ -813,8 +813,10 @@ export class Turn {
    * Combat Prowess. Any miss converts, a natural 1 included, after the roll's own advantage or
    * reroll; the converted row is a plain hit (its hit damage, never a crit) and lands every rider
    * and condition a hit lands. Every watched source must roll to hit; one an attack-shaped miss
-   * rider rerolls is refused (convert the reroll instead). A conversion is a substitute: a second
-   * over any of the same attacks is `duplicate-substitute`, and `fireProbability(id)` is
+   * rider rerolls is refused (convert the reroll instead). Several conversions over the same
+   * attacks chain in declaration order: at a miss the first one unspent converts it, so a second
+   * converts only a miss the first left (Minor Wish after Peerless Aim). Beside a reroll or a
+   * first-hit transform on the same attack it is `duplicate-substitute`. `fireProbability(id)` is
    * P(converted).
    *
    * ```ts
@@ -839,8 +841,8 @@ export class Turn {
    * The first watched attack that misses crits instead, once per turn, in turn order: Stroke of Luck
    * ("turn the roll into a 20"). The converted row is a natural 20, so it deals the row's crit damage
    * and lands every rider and condition a crit lands. Otherwise as {@link Turn.convertFirstMiss}:
-   * every watched source must roll to hit, a second conversion over any of the same attacks is
-   * `duplicate-substitute`, and `fireProbability(id)` is P(converted).
+   * every watched source must roll to hit, conversions over the same attacks chain in declaration
+   * order, and `fireProbability(id)` is P(converted).
    *
    * ```ts
    * turn([sword, sword]).convertFirstMissToCrit().mean();

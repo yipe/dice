@@ -112,7 +112,7 @@ describe("TurnSpec v2 validation", () => {
 
 describe("TurnSpec v2 types", () => {
   it("exports the revision", () => {
-    expect(CONTRACT_REVISION).toBe(7);
+    expect(CONTRACT_REVISION).toBe(8);
   });
 
   it("exports every new type from the builder entry", () => {
@@ -131,7 +131,9 @@ describe("TurnSpec v2 types", () => {
     expectTypeOf<AttackOptions["target"]>().toEqualTypeOf<string | undefined>();
     expectTypeOf<Rider["happens"]>().toEqualTypeOf<number | undefined>();
     expectTypeOf<Rider["joins"]>().toEqualTypeOf<readonly string[] | undefined>();
-    expectTypeOf<AttackOptions["after"]>().toEqualTypeOf<{ of: string; landing: "hit" | "damage" | "any" } | undefined>();
+    expectTypeOf<AttackOptions["after"]>().toEqualTypeOf<
+      { of: string | readonly string[]; landing: "hit" | "damage" | "crit" | "any" } | undefined
+    >();
     expectTypeOf<ContextualSource["rowCheck"]>().toEqualTypeOf<RowCheck>();
     expectTypeOf<ContextualPayload["at"]>().returns.toEqualTypeOf<LandingPayload>();
     expectTypeOf<Rider["where"]>().toEqualTypeOf<Readonly<Record<string, readonly string[]>> | undefined>();

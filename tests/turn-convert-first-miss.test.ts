@@ -114,6 +114,6 @@ describe("convertFirstMiss", () => {
     expect(
       refused(() => Turn.from({ attacks: [a], substitutes: [{ on: "first-miss", substitute: "hit", policy: { kind: "always" } }] })).code
     ).toBe("unsupported-policy");
-    expect(refused(() => turn([a]).convertFirstMiss().convertFirstMiss()).code).toBe("duplicate-substitute");
+    expect(refused(() => turn([a]).convertFirstMiss().rerollFirstMiss()).code).toBe("duplicate-substitute");
   });
 });

@@ -11,7 +11,7 @@ export type { DiceMatchInfo, HasDiceMatchInfo };
  * The version of the plain-data `TurnSpec` v2 contract this module declares. A consumer holding
  * its own copy of the contract can assert it matches.
  */
-export const CONTRACT_REVISION = 7;
+export const CONTRACT_REVISION = 8;
 
 /**
  * Triggers that read the outcomes of source attacks, as opposed to `not-fired`,
@@ -377,18 +377,27 @@ export interface AttackOptions {
    * that does not happen consumes nothing; its `chance` is a further coin.
    *
    * - `of` names an earlier attack: it happens where that attack landed for `landing` (a hit, damage
-   *   dealt, or `"any"`: it happened).
+   *   dealt, a crit, or `"any"`: it happened).
+   * - `of` lists several earlier attacks: it happens where at least one of them landed for `landing`
+   *   (Cleave, Sudden Strike, Quivering Palm: "when you hit a creature with ..."). The gate is read in
+   *   the same walk as everything else, so it is exact jointly with the turn's riders and conditions:
+   *   a row gated on `landing: "crit"` over the Attack action's rows (Great Weapon Master's Hew) sees
+   *   the prone those same rows' Topple saves left, not an independent mixture. One name and a list of
+   *   that one name are the same gate.
    * - `of` names a rider: it happens where that rider fired this turn, the event whose probability is
    *   `fireProbability(rider)` ("immediately after you deal Sneak Attack damage"). For a `first-hit`
    *   rider over several attacks that is "some attack hit", not "the first attack hit". A rider is
    *   read as a whole, so `"hit"`, `"damage"` and `"any"` all mean the rider fired; the rider's own
    *   `landing` says what counts as its landing. Every row in the rider's `of` must come before the
    *   gated attack (`unknown-id` otherwise). A `not-fired` rider, a rider that rolls its own attack and
-   *   a rider that may not happen (`happens` below 1) are `unsupported-trigger`.
+   *   a rider that may not happen (`happens` below 1) are `unsupported-trigger`, and so is a rider in a
+   *   list of several rows or under `landing: "crit"`.
+   *
+   * `landing: "crit"` reads attack rolls only: a save or a plain roll in `of` is `not-an-attack`.
    *
    * A name that is both an attack and a rider is `duplicate-id`, so there is no ambiguity.
    */
-  after?: { of: string; landing: "hit" | "damage" | "any" };
+  after?: { of: string | readonly string[]; landing: "hit" | "damage" | "crit" | "any" };
 }
 
 /**
@@ -429,6 +438,11 @@ export type SubstitutePolicy =
  * - `{ on: "first-miss", substitute: "crit" }`: the same, but the converted row is a natural 20: a
  *   crit, dealing the row's crit damage and landing every rider and condition a crit lands
  *   (Stroke of Luck: "turn the roll into a 20"). `Turn.convertFirstMissToCrit()`.
+ *
+ * Several conversions (`hit` or `crit`) may watch one attack: they chain in declaration order. At a
+ * watched miss the first one still unspent converts it, so a later one converts only a miss the
+ * earlier ones left (Boon of Combat Prowess, then Noble Scion's Minor Wish). A conversion still
+ * shares no attack with a reroll or a first-hit transform (`duplicate-substitute`).
  */
 export interface SubstituteSpec {
   id?: string;

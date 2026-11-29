@@ -618,10 +618,13 @@ export interface Step {
   contextIndexOf: (codes: readonly number[], fired: readonly FireMode[], flags: number, counts: readonly number[]) => number;
   /** Whether a substitute rewrites the row's own damage, so it is not its context's PMF. */
   transformed: boolean;
-  /** Whether the watching substitute converts the row's first miss into a hit or a crit (`on: "first-miss"`). */
+  /** Whether a watching substitute converts the row's first miss into a hit or a crit (`on: "first-miss"`). */
   converts: boolean;
-  /** What a converted miss becomes; "hit" where nothing converts. */
-  convertsTo: "hit" | "crit";
+  /**
+   * The conversions watching the row, in declaration order: their fire slots and what a converted miss
+   * becomes. At a miss the first one unspent converts it; the first one's slot is {@link Step.spendSlot}.
+   */
+  conversions: readonly { slot: number; to: "hit" | "crit" }[];
   /** The first-miss rerolls watching the row, in declaration order: their fire slots and modes. */
   rerolls: readonly { slot: number; mode: MissRerollSpec }[];
   /** That substitute's policy: how `Turn.sample` decides a spend. Null where none watches the row, or it converts. */
@@ -1190,6 +1193,12 @@ function attackEntry(
   };
 }
 
+/** `AttackOptions.after` with its rows as a list: one name is a list of one. */
+interface AttackGate {
+  of: readonly string[];
+  landing: NonNullable<AttackOptions["after"]>["landing"];
+}
+
 /** A declared attack, validated and resolved: what `buildPlan` and the stateless path both read. */
 export interface DeclaredAttack {
   id: string;
@@ -1531,8 +1540,8 @@ export function buildPlan(
   const idsByTag = new Map<string, string[]>();
   /** The creature each declared attack is aimed at (`AttackOptions.target`). */
   const attackTargets: string[] = [];
-  /** Per declared attack, the earlier attack whose landing gates it (`AttackOptions.after`). */
-  const attackAfters: (AttackOptions["after"] | undefined)[] = [];
+  /** Per declared attack, the earlier rows (or the rider) whose landing gates it (`AttackOptions.after`). */
+  const attackAfters: (AttackGate | undefined)[] = [];
 
   for (const { id, tags, source, chance, pmf, slices, target, after } of declaredAttacks(spec, eps)) {
     attackIds.push(id);
@@ -1545,7 +1554,9 @@ export function buildPlan(
     attackSlices.push(slices);
     attackChances.push(chance);
     attackTargets.push(target);
-    attackAfters.push(after);
+    // One name is a list of one; a list is copied, so a caller's later change does not reach the plan.
+    const of = after === undefined ? [] : Array.isArray(after.of) ? [...(after.of as readonly string[])] : [after.of as string];
+    attackAfters.push(after === undefined ? undefined : { of, landing: after.landing });
     for (const tag of tags) {
       const tagged = idsByTag.get(tag);
       if (tagged) tagged.push(id);
@@ -2310,22 +2321,45 @@ export function buildPlan(
   attackAfters.forEach((after, index) => {
     if (after === undefined) return;
     const id = attackIds[index];
-    const parent = attackIndexById.get(after.of);
-    const riderNode = riderIndexById.get(after.of);
-    if (parent === undefined && riderNode === undefined) {
-      fail("unknown-id", after.of, `Attack "${id}" happens after "${after.of}", which is not an attack or a rider in this turn.`);
+    if (after.of.length === 0) fail("unknown-id", id, `Attack "${id}" happens after an empty list of rows. Name at least one.`);
+    for (const of of after.of) {
+      if (typeof of !== "string") fail("non-string-id", id, `Attack "${id}" happens after a row whose id is not a string.`);
+      const parent = attackIndexById.get(of);
+      const riderNode = riderIndexById.get(of);
+      if (parent === undefined && riderNode === undefined) {
+        fail("unknown-id", of, `Attack "${id}" happens after "${of}", which is not an attack or a rider in this turn.`);
+      }
+      if (parent !== undefined) {
+        if (parent >= index) fail("unknown-id", of, `Attack "${id}" happens after "${of}", which does not come before it.`);
+        // A crit is an attack roll's: a save or a plain roll has none, so a crit gate over one would never open on it.
+        if (after.landing === "crit" && slicesOf(of) === null) {
+          fail("not-an-attack", id, `Attack "${id}" happens after a crit of "${of}", which rolls no attack.`);
+        }
+      } else {
+        // A rider is read as a whole (it fired), so it gates alone, and on no crit of its own.
+        if (after.of.length > 1) {
+          fail(
+            "unsupported-trigger",
+            id,
+            `Attack "${id}" happens after a list of rows that names rider "${of}". A rider gates an attack on its own: name it alone, or list its attacks.`
+          );
+        }
+        if (after.landing === "crit") {
+          fail("unsupported-trigger", id, `Attack "${id}" happens after a crit of rider "${of}". A crit gate reads attack rows: list the rider's attacks.`);
+        }
+        checkRiderGate(id, index, of, riderNode as number);
+      }
     }
-    if (parent !== undefined) {
-      if (parent >= index) fail("unknown-id", after.of, `Attack "${id}" happens after "${after.of}", which does not come before it.`);
-    } else {
-      checkRiderGate(id, index, after.of, riderNode as number);
-    }
-    if (after.landing !== "hit" && after.landing !== "damage" && after.landing !== "any") {
-      fail("unsupported-trigger", id, `Attack "${id}" happens after a landing of "${String(after.landing)}". Use "hit", "damage" or "any".`);
+    if (after.landing !== "hit" && after.landing !== "damage" && after.landing !== "any" && after.landing !== "crit") {
+      fail(
+        "unsupported-trigger",
+        id,
+        `Attack "${id}" happens after a landing of "${String(after.landing)}". Use "hit", "damage", "crit" or "any".`
+      );
     }
   });
   const dealtSources = new Set([
-    ...attackAfters.flatMap((after) => (after?.landing === "damage" && !isSaveRow(after.of) ? [after.of] : [])),
+    ...attackAfters.flatMap((after) => (after?.landing === "damage" ? after.of.filter((of) => !isSaveRow(of)) : [])),
     ...conditions.flatMap((condition, index) =>
       condition.landing === "damage" ? conditionSources[index].filter((id) => !isSaveRow(id)) : []
     ),
@@ -2388,11 +2422,23 @@ export function buildPlan(
   // max-of-two — so they are refused rather than applied in sequence.
   // A first-miss reroll is no transform: any number may watch a source, beside at most one first-hit
   // transform (`always` policy only). They are kept apart in `missRerollsBySource`, in declaration order.
+  // Conversions chain the same way: any number may watch a source, and at a miss the first one still
+  // unspent converts it. `substituteBySource` holds the first; `conversionsBySource` all, in declaration order.
   const substituteBySource = new Map<string, number>();
   const missRerollsBySource = new Map<string, number[]>();
+  const conversionsBySource = new Map<string, number[]>();
+  const isConversion = (substitute: SubstituteSpec): boolean =>
+    substitute.on === "first-miss" && (substitute.substitute === "hit" || substitute.substitute === "crit");
   substitutes.forEach((substitute, index) => {
     const rerolls = substitute.on === "first-miss" && substitute.substitute === "reroll";
     for (const sourceId of sourceIdsByNode[riderCount + index]) {
+      if (isConversion(substitute)) {
+        const known = conversionsBySource.get(sourceId);
+        if (known !== undefined) {
+          known.push(index);
+          continue;
+        }
+      }
       if (rerolls) {
         const known = missRerollsBySource.get(sourceId);
         if (known === undefined) missRerollsBySource.set(sourceId, [index]);
@@ -2426,6 +2472,7 @@ export function buildPlan(
         );
       }
       substituteBySource.set(sourceId, index);
+      if (isConversion(substitute)) conversionsBySource.set(sourceId, [index]);
     }
   });
   // A source that says what its own reroll rolls (`rerolledUnder`) spends on every landing: a
@@ -2454,7 +2501,9 @@ export function buildPlan(
   // A converted or rerolled miss becomes a roll of the row's own d20, so the row must roll to hit; and a reroll of the
   // row's miss by a rider resolves before any conversion, so the rider's reroll is what to convert.
   const watchesMiss = (sourceId: string, index: number): boolean =>
-    substituteBySource.get(sourceId) === index || (missRerollsBySource.get(sourceId) ?? []).includes(index);
+    substituteBySource.get(sourceId) === index ||
+    (missRerollsBySource.get(sourceId) ?? []).includes(index) ||
+    (conversionsBySource.get(sourceId) ?? []).includes(index);
   substitutes.forEach((substitute, index) => {
     if (substitute.on !== "first-miss") return;
     const id = substituteIds[index];
@@ -2541,19 +2590,21 @@ export function buildPlan(
     readsByRider.set(node, group);
     if (rider.on === "every-hit") everyHitGroups.set(riderIds[node], group);
   }
-  // A gated attack reads its parent's group: a hit (`first`), damage dealt (`first` under the
-  // `damage` kind), or anything (a failure or a pass of a save alike, any change of its code). One
-  // gated on a rider reads that rider's own group, so it opens where the rider fired; a rider folded
-  // into its sources' draws has no group, and the gate reads its fire slot (see `gateAt`).
+  // A gated attack reads the group of its parent rows: a hit (`first`), damage dealt (`first` under
+  // the `damage` kind), a crit (`crit`), or anything (a failure or a pass of a save alike, any change of
+  // its code). Over several rows the group's code says whether any of them did: one group for the list,
+  // so the gate is exact jointly with everything else the walk carries. One gated on a rider reads that
+  // rider's own group, so it opens where the rider fired; a rider folded into its sources' draws has no
+  // group, and the gate reads its fire slot (see `gateAt`).
   const gateRiders = attackAfters.map((after) =>
-    after === undefined || attackIndexById.has(after.of) ? -1 : (riderIndexById.get(after.of) as number)
+    after === undefined || attackIndexById.has(after.of[0]) ? -1 : (riderIndexById.get(after.of[0]) as number)
   );
   const gateGroups = attackAfters.map((after, index) =>
     after === undefined
       ? -1
       : gateRiders[index] !== -1
         ? (readsByRider.get(gateRiders[index]) ?? -1)
-        : groupOf([after.of], after.landing === "hit" ? undefined : after.landing === "any" ? "fail" : "damage")
+        : groupOf(after.of, after.landing === "any" ? "fail" : after.landing === "damage" ? "damage" : undefined)
   );
   // A condition reuses the group its `of` already has: a first-hit grant and a first-hit
   // rider over the same attacks share one. Only first-hit / first-miss read it.
@@ -4087,9 +4138,12 @@ export function buildPlan(
     const after = attackAfters[attack];
     if (after === undefined) return undefined;
     const rider = gateRiders[attack];
-    if (rider === -1) return { kind: "group", slot: slotOf(gateGroups[attack]), reads: after.landing === "any" ? "any" : "first" };
+    if (rider === -1) {
+      const reads = after.landing === "any" ? "any" : after.landing === "crit" ? "crit" : "first";
+      return { kind: "group", slot: slotOf(gateGroups[attack]), reads };
+    }
     // A first-hit rider folded into its sources' draws has no group: it marks its fire slot where it lands.
-    if (gateGroups[attack] === -1) return { kind: "fired", slot: fireSlots.get(after.of) as number };
+    if (gateGroups[attack] === -1) return { kind: "fired", slot: fireSlots.get(after.of[0]) as number };
     return { kind: "group", slot: slotOf(gateGroups[attack]), reads: riderReads(rider) };
   };
 
@@ -4281,7 +4335,11 @@ export function buildPlan(
     const spendSlot =
       substitute === undefined ? -1 : (fireSlots.get(substituteIds[substitute]) as number);
     const converts = substitute !== undefined && substitutes[substitute].on === "first-miss";
-    const convertsTo = substitute !== undefined && substitutes[substitute].substitute === "crit" ? "crit" : "hit";
+    /** The conversions watching this row, in declaration order: the first spends `spendSlot`, a later one marks its own slot. */
+    const conversions = (slices ? (conversionsBySource.get(entry.id) ?? []) : []).map((index) => ({
+      slot: fireSlots.get(substituteIds[index]) as number,
+      to: substitutes[index].substitute === "crit" ? ("crit" as const) : ("hit" as const),
+    }));
     /** The first-miss rerolls watching this row, in declaration order. */
     const rerolls = (slices ? (missRerollsBySource.get(entry.id) ?? []) : []).map((index) => ({
       slot: fireSlots.get(substituteIds[index]) as number,
@@ -4338,9 +4396,18 @@ export function buildPlan(
       const plain = drawsFor(entry.id, contextSlices, null, cap, vulnerable, joined, rowContext).fixed;
       if (substitute === undefined) return { variants: [plain], select: plainSelect };
       if (converts) {
-        // Variant 1 converts the miss; it is drawn while the conversion is unspent.
-        const converted = drawsFor(entry.id, contextSlices, null, cap, vulnerable, joined, rowContext, convertsTo).fixed;
-        return { variants: [plain, converted], select: (_codes, fired) => (fired[spendSlot] === null ? 1 : 0) };
+        // Variant 1 + k converts the miss by conversion k; it is drawn while k is the first one unspent. The first
+        // conversion's draws spend `spendSlot`; a later one's mark its own slot instead.
+        const converted = conversions.map((conversion, k) => {
+          const draws = drawsFor(entry.id, contextSlices, null, cap, vulnerable, joined, rowContext, conversion.to).fixed;
+          return k === 0
+            ? draws
+            : draws.map((draw) => (draw.spends ? { ...draw, spends: false, rerollSlot: conversion.slot } : draw));
+        });
+        return {
+          variants: [plain, ...converted],
+          select: (_codes, fired) => conversions.findIndex((conversion) => fired[conversion.slot] === null) + 1,
+        };
       }
       const { fixed, choices } = drawsFor(
         entry.id,
@@ -4723,7 +4790,7 @@ export function buildPlan(
       contextIndexOf,
       transformed: substitute !== undefined && !converts,
       converts,
-      convertsTo,
+      conversions,
       rerolls,
       policy: substitute === undefined || converts ? null : (substitutes[substitute].policy ?? { kind: "always" }),
       chance,

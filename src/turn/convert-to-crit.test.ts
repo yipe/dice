@@ -143,8 +143,11 @@ describe("Turn.convertFirstMissToCrit", () => {
     expect(spec.mean()).toBeCloseTo(turn([sword, sword]).convertFirstMissToCrit({ id: "luck" }).mean(), 12);
   });
 
-  it("is refused as a second conversion over the same attacks", () => {
-    expect(() => build(5, 15).convertFirstMiss().convertFirstMissToCrit().mean()).toThrow(/duplicate-substitute|both watch/);
+  it("chains after a plain conversion over the same attacks: it converts only a miss the first left", () => {
+    const p = odds(5, 15);
+    const t = build(5, 15).convertFirstMiss({ id: "boon" }).convertFirstMissToCrit({ id: "luck" });
+    expect(t.fireProbability("boon")).toBeCloseTo(1 - (1 - p.miss) ** 2, 12);
+    expect(t.fireProbability("luck")).toBeCloseTo(p.miss ** 2, 12);
   });
 
   it("sampling agrees with the exact mean", () => {
