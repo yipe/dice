@@ -548,12 +548,20 @@ It converts automatically: there is no holding it for a later, bigger attack. `o
 attacks it watches; every one must roll to hit, and an attack an `onFirstMiss` / `onAnyMiss` reroll
 watches is refused — the reroll resolves first, so watch the reroll instead. A reaction is a turn
 of its own, with its own conversion. It is a substitute: `fireProbability(id)` reports P(converted),
-a second one over the same attacks throws `duplicate-substitute`, and its `TurnSpec` form is
-`{ on: "first-miss", substitute: "hit", of }` in `substitutes`.
+and its `TurnSpec` form is `{ on: "first-miss", substitute: "hit", of }` in `substitutes`.
+
+Conversions chain. A second one over the same attacks converts only a miss the first one left: at
+each miss the first conversion still unspent, in declaration order, takes it (Boon of Combat
+Prowess, then Noble Scion's Minor Wish). A conversion beside a reroll or a first-hit transform on
+the same attack still throws `duplicate-substitute`.
+
+```ts
+turn([attack, attack, attack]).convertFirstMiss({ id: "aim" }).convertFirstMiss({ id: "wish" });
+```
 
 ### Once per turn: the first miss crits instead
 
-`convertFirstMissToCrit()` is the same conversion into a natural 20 (2024 Stroke of Luck: "turn the roll into a 20"; a surprised Assassinate target): the converted attack is a crit, dealing its crit damage and landing every rider and condition a crit lands. Same `of`, `duplicate-substitute` and `fireProbability(id)` rules; its `TurnSpec` form is `{ on: "first-miss", substitute: "crit", of }`.
+`convertFirstMissToCrit()` is the same conversion into a natural 20 (2024 Stroke of Luck: "turn the roll into a 20"; a surprised Assassinate target): the converted attack is a crit, dealing its crit damage and landing every rider and condition a crit lands. Same `of`, chaining and `fireProbability(id)` rules; its `TurnSpec` form is `{ on: "first-miss", substitute: "crit", of }`.
 
 ```ts
 const attack = d20.plus(5).ac(12).onHit(roll(2, d6).plus(3));
@@ -561,6 +569,29 @@ const attack = d20.plus(5).ac(12).onHit(roll(2, d6).plus(3));
 turn([attack, attack]).convertFirstMiss().mean();       // 19.8000
 turn([attack, attack]).convertFirstMissToCrit().mean(); // 23.3700
 ```
+
+### An attack that happens only after another lands
+
+`AttackOptions.after` gates an attack on earlier rows: it happens only where they landed, at its
+own place in the turn. `of` names one row, a rider (it happens where the rider fired), or a list of
+rows, which opens where at least one of them landed (Cleave, Sudden Strike, Quivering Palm).
+`landing` is `"hit"`, `"damage"` (damage dealt), `"crit"` or `"any"` (it happened).
+
+```ts
+Turn.from({
+  attacks: [
+    { id: "a", source: axe },
+    { id: "b", source: axe },
+    // Great Weapon Master's Hew: a bonus swing after a crit among the Attack action's swings.
+    { id: "hew", source: axe, after: { of: ["a", "b"], landing: "crit" } },
+  ],
+});
+```
+
+The gate is read in the same walk as the turn's riders and conditions, so it is exact jointly with
+them: here Hew sees the prone those swings' Topple saves left, not P(crit) times the average prone
+odds. A rider gates alone (not in a list, and not on `"crit"`), and a crit gate over a save or a
+plain roll is `not-an-attack`.
 
 ### Once per turn: reroll the first miss
 
@@ -571,7 +602,7 @@ turn([attack, attack]).convertFirstMissToCrit().mean(); // 23.3700
 - Stacking: a miss is offered to the first unspent reroll, in declaration order. A reroll that still misses is final and is never offered to the next. Three `+6 vs 16, 1d10+3` rows, `reroll` then `add-d20`: 21.08143125 (`fireProbability` 0.833625, 0.42525); `reroll` alone 18.97644375.
 - A rerolled hit or crit is a landing for every rider, grant and first-hit transform: `[r7, r7]` with `onFirstHit(keepBestDamage())` is 11.78982421875, and 15.32808984375 with the reroll.
 - A rerolled row's marginal reads its own draws, not the first roll's.
-- Refused: a `hit` conversion beside a reroll, or two first-hit transforms on one source (`duplicate-substitute`); a `below` policy beside any reroll in the turn, and any policy on a reroll (`unsupported-policy`); `mode` on another substitute (`unsupported-trigger`); a row that already has `rerollMisses` (`unsupported-trigger`); a save row (`not-an-attack`); a reroll with an empty `of` (`unknown-id`).
+- Refused: a `hit` or `crit` conversion beside a reroll, or two first-hit transforms on one source (`duplicate-substitute`); a `below` policy beside any reroll in the turn, and any policy on a reroll (`unsupported-policy`); `mode` on another substitute (`unsupported-trigger`); a row that already has `rerollMisses` (`unsupported-trigger`); a save row (`not-an-attack`); a reroll with an empty `of` (`unknown-id`).
 
 ### Conditions: advantage, disadvantage and crits granted by earlier attacks
 
@@ -1163,7 +1194,7 @@ Examples (`sword = d20.plus(7).ac(16).melee().onHit(roll(1, d8).plus(4))`):
 | `no-rebindable-source`      | an effect reaches a row with no check to re-derive (a bare PMF, a list of payloads), or a rider `joins` a row whose source does not pool rider dice | scope the effect with `.to(...)`, or make the row a `ContextualSource` (for `joins`, one whose `under(context)` rolls `context.joined`) |
 | `unsupported-trigger`       | a `targetHas` on a trigger or payload it cannot gate; a `d20Penalty` beside attack or save modifiers; `mode` on a substitute that is not a reroll | see `targetHas` and `d20Penalty` above |
 | `unsupported-policy`        | a `below` policy beside any reroll in the turn, or a policy on a reroll | drop the policy, or the reroll                              |
-| `duplicate-substitute`      | a `hit` conversion beside a reroll, or two first-hit transforms on one source (rerolls stack; one transform may sit beside them) | keep one                          |
+| `duplicate-substitute`      | a conversion beside a reroll or a first-hit transform, or two first-hit transforms on one source (rerolls stack, conversions stack; one transform may sit beside rerolls) | keep one                          |
 
 A rider's `joins` rolls its dice inside the row's own roll, so the row's source must pool them: a
 `ContextualSource` whose `under(context)` adds the dice of the riders in `context.joined`. The library's attack and

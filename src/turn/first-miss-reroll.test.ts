@@ -355,7 +355,7 @@ describe("rerollFirstMiss: refusals", () => {
   const code = (substitutes: unknown[], extra: Partial<TurnSpec> = {}): string | undefined =>
     codeOf(() => Turn.from({ attacks, substitutes, ...extra } as TurnSpec).mean());
 
-  it("a hit conversion beside a reroll, and two first-hit transforms, share a source: duplicate-substitute", () => {
+  it("a hit conversion beside a reroll or a first-hit transform, and two first-hit transforms, share a source: duplicate-substitute", () => {
     expect(code([{ id: "c", on: "first-miss", substitute: "hit" }, { id: "r", on: "first-miss", substitute: "reroll" }])).toBe("duplicate-substitute");
     expect(code([{ id: "r", on: "first-miss", substitute: "reroll" }, { id: "c", on: "first-miss", substitute: "hit" }])).toBe("duplicate-substitute");
     expect(
@@ -366,10 +366,24 @@ describe("rerollFirstMiss: refusals", () => {
     ).toBe("duplicate-substitute");
     expect(
       code([
+        { id: "c", on: "first-miss", substitute: "hit" },
+        { id: "k", on: "first-hit", substitute: "reroll-keep-higher" },
+      ])
+    ).toBe("duplicate-substitute");
+    expect(
+      code([
+        { id: "c1", on: "first-miss", substitute: "hit" },
+        { id: "c2", on: "first-miss", substitute: "hit" },
+        { id: "r", on: "first-miss", substitute: "reroll" },
+      ])
+    ).toBe("duplicate-substitute");
+    // Two conversions chain (see chained-conversions.test.ts).
+    expect(
+      code([
         { id: "c1", on: "first-miss", substitute: "hit" },
         { id: "c2", on: "first-miss", substitute: "hit" },
       ])
-    ).toBe("duplicate-substitute");
+    ).toBeUndefined();
   });
 
   it("allows several rerolls and one `always` keep-higher on one source", () => {

@@ -405,9 +405,12 @@ export function sampleTurn(plan: TurnPlan, eps: number, rng: Rng): Trace {
       }
 
       // A conversion: the first watched miss while it is unspent hits (or crits) instead, with
-      // the row's hit (crit) payload rolled fresh (the d20s stand as rolled).
-      if (step.converts && outcome === "miss" && attack !== undefined && fired[step.spendSlot] === null) {
-        const landing = step.convertsTo;
+      // the row's hit (crit) payload rolled fresh (the d20s stand as rolled). Chained conversions
+      // go in declaration order: the first one unspent converts.
+      const conversion =
+        outcome === "miss" && attack !== undefined ? step.conversions.find((each) => fired[each.slot] === null) : undefined;
+      if (conversion !== undefined && attack !== undefined) {
+        const landing = conversion.to;
         const payload = attack.builder.samplePayload(landing, rng, roller.context, landing === "crit");
         const total = scaleValue(payload.base.total + payload.separate.reduce((sum, s) => sum + s.total, 0), payload.scale, "floor");
         const damage = [...payload.base.dice, ...payload.separate.flatMap((s) => s.dice)];
@@ -416,7 +419,9 @@ export function sampleTurn(plan: TurnPlan, eps: number, rng: Rng): Trace {
         ownTotal = total;
         rowResult = landing;
         rowDice = [...traced(attack.sample.check, "attack", "you", step.id), ...traced(damage, "damage", "you", step.id)];
-        spent = true;
+        // The first conversion spends the step's own slot; a later one's draws carry its slot.
+        if (conversion.slot === step.spendSlot) spent = true;
+        else rerolled = conversion.slot;
       }
 
       // Which draws the dice could have come from: the outcome; the base dice's match where the

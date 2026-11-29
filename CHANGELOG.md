@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-11-28
+
+### Added
+
+- **Chained first-miss conversions.** Several `hit` / `crit` conversions (`convertFirstMiss()`, `convertFirstMissToCrit()`, `{ on: "first-miss", substitute: "hit" | "crit" }`) may watch one attack. At each watched miss the first one still unspent, in declaration order, converts it, so a later one converts only a miss the earlier ones left (Boon of Combat Prowess's Peerless Aim, then Noble Scion's Minor Wish). Exact in the walk, the reader walk and `Turn.sample`; `fireProbability(id)` is P(that conversion was spent).
+- **Any-of landing gates.** `AttackOptions.after.of` takes a list of earlier rows: the attack happens where at least one of them landed (Cleave, Sudden Strike, Quivering Palm, Bursting Shot). The list shares its trigger group with a rider over the same rows, so it adds no state.
+- **Crit landing gates.** `after.landing` takes `"crit"`: the attack happens where one of `of` crit (Great Weapon Master's Hew). Like every gate it is read in the same walk as the turn's conditions, so a crit-gated row sees the prone or advantage those same rows left, jointly rather than as an independent mixture.
+
+### Fixed
+
+- A `landing: "damage"` gate over a save row opened on every save, a pass that dealt nothing included. It now opens only where the save dealt damage (a failure, or a `saveHalf()` pass that dealt some), as a rider's `landing: "damage"` reads it.
+
+### Changed
+
+- `CONTRACT_REVISION` is 8: `AttackOptions.after.of` takes a list and `after.landing` takes `"crit"`.
+- Two conversions over one attack no longer throw `duplicate-substitute`. A conversion beside a reroll or a first-hit transform still does.
+- A single substitute and a single-row gate over attack rows are unchanged bit for bit: 300 generated turns (single conversions, row and rider gates, riders, grants, `Turn.sample` traces) plus `bench/exact-dump.mts`'s 300 reroll turns dump identically on 0.26.1 and 0.27.0.
+
 ## [0.26.1] - 2026-11-18
 
 ### Fixed
