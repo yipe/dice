@@ -80,6 +80,8 @@ describe("rerollMisses: advantage, composed modes and add-dN, against brute forc
     expect(() => built.rerollMisses(["advantage", "add-flat:10"])).toThrow(/cannot be composed/);
     expect(() => built.rerollMisses("add-flat:0" as MissRerollMode)).toThrow(/unknown mode/);
     expect(() => built.rerollMisses("add-flat:1.5" as MissRerollMode)).toThrow(/unknown mode/);
+    expect(() => built.rerollMisses("add-flat:N" as MissRerollMode)).toThrow(/unknown mode/);
+    expect(() => built.rerollMisses("add-flat:99999999999999999999" as MissRerollMode)).toThrow(/unknown mode/);
     expect(() => built.rerollMisses([])).toThrow(/at least one/);
     expect(() => d20.plus(5).withDisadvantage().ac(15).rerollMisses(["reroll", "add-d20"]).onHit(1, d8).mean()).toThrow(/disadvantage/);
   });

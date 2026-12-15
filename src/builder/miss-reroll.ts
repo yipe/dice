@@ -47,7 +47,8 @@ export function addDieSides(mode: MissRerollMode): number | undefined {
 /** The bonus of an `add-flat:N` mode, or undefined for any other mode (or a malformed one: `N` must be a positive whole number). */
 export function addFlatBonus(mode: MissRerollMode): number | undefined {
   const match = /^add-flat:([1-9]\d*)$/.exec(mode);
-  return match === null ? undefined : Number(match[1]);
+  const bonus = match === null ? undefined : Number(match[1]);
+  return bonus !== undefined && Number.isSafeInteger(bonus) ? bonus : undefined;
 }
 
 /**
@@ -70,7 +71,7 @@ export function isAddDie(spec: MissRerollSpec): boolean {
   return modes.length === 1 && rescueOf(modes[0]) !== undefined;
 }
 
-const KNOWN_MODES: readonly string[] = ["reroll", "add-d20", "advantage", "add-d4", "add-d6", "add-d8", "add-d10", "add-d12", "add-flat:N"];
+const KNOWN_MODES: readonly string[] = ["reroll", "add-d20", "advantage", "add-d4", "add-d6", "add-d8", "add-d10", "add-d12"];
 
 /** @throws for an unknown or empty spec, or an `add-dN` die or `add-flat:N` bonus composed with another mode. */
 export function assertMissRerollSpec(spec: MissRerollSpec): void {
@@ -78,7 +79,7 @@ export function assertMissRerollSpec(spec: MissRerollSpec): void {
   if (modes.length === 0) throw new Error("rerollMisses: a mode list must name at least one mode.");
   for (const mode of modes) {
     if (!KNOWN_MODES.includes(mode as string) && addFlatBonus(mode) === undefined) {
-      throw new Error(`rerollMisses: unknown mode "${String(mode)}"; use ${KNOWN_MODES.map((m) => `"${m}"`).join(", ")}.`);
+      throw new Error(`rerollMisses: unknown mode "${String(mode)}"; use ${[...KNOWN_MODES, "add-flat:N"].map((m) => `"${m}"`).join(", ")} (N a positive whole number).`);
     }
   }
   if (modes.length > 1 && modes.some((mode) => rescueOf(mode) !== undefined)) {
