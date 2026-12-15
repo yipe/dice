@@ -86,7 +86,7 @@ export type AbilityName = Ability | "str" | "dex" | "con" | "int" | "wis" | "cha
  * elven accuracy), and the first roll is discarded; a disadvantage roll cancels to one new d20.
  * The new d20 is the row's own single die: its reroll of 1s and its minimum kept, its advantage dropped.
  */
-export type MissRerollMode = "reroll" | "add-d20" | "advantage" | AddDieMode;
+export type MissRerollMode = "reroll" | "add-d20" | "advantage" | AddDieMode | AddFlatMode;
 
 /**
  * A superiority-style die added to the missed roll's total (Precision): `add-dN`. It is spent only where the
@@ -95,6 +95,14 @@ export type MissRerollMode = "reroll" | "add-d20" | "advantage" | AddDieMode;
  * A miss it cannot cover does not spend it. Not composable with other modes.
  */
 export type AddDieMode = "add-d4" | "add-d6" | "add-d8" | "add-d10" | "add-d12";
+
+/**
+ * A flat bonus added to the missed roll's total after it is seen (Guided Strike's +10): `add-flat:N`, `N` a positive
+ * whole number. The same spend rule as {@link AddDieMode}: spent only where the missed total is within `N` of the AC
+ * and is not a natural 1, and then the roll always lands (a hit, or a crit where the natural roll is in the crit
+ * range). A miss it cannot cover does not spend it. Not composable with other modes.
+ */
+export type AddFlatMode = `add-flat:${number}`;
 
 /** One mode, or several rolled in turn at one miss (Master Duelist, then Lucky): see {@link MissRerollMode}. */
 export type MissRerollSpec = MissRerollMode | readonly MissRerollMode[];

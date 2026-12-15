@@ -35,6 +35,8 @@ for (const roll of rolls) {
       ["add-d4"],
       ["add-d8"],
       ["add-d12"],
+      ["add-flat:10"],
+      ["add-flat:3"],
     ] as MissRerollMode[][]) {
       // A disadvantage roll composes only after an advantage reroll cancels it.
       if (roll === "disadvantage" && modes.length > 1 && modes[0] !== "advantage") continue;
@@ -75,13 +77,16 @@ describe("rerollMisses: advantage, composed modes and add-dN, against brute forc
     const built = d20.plus(5).ac(15);
     expect(() => built.rerollMisses(["advantage", "add-d8"])).toThrow(/cannot be composed/);
     expect(() => built.rerollMisses("add-d7" as MissRerollMode)).toThrow(/unknown mode/);
+    expect(() => built.rerollMisses(["advantage", "add-flat:10"])).toThrow(/cannot be composed/);
+    expect(() => built.rerollMisses("add-flat:0" as MissRerollMode)).toThrow(/unknown mode/);
+    expect(() => built.rerollMisses("add-flat:1.5" as MissRerollMode)).toThrow(/unknown mode/);
     expect(() => built.rerollMisses([])).toThrow(/at least one/);
     expect(() => d20.plus(5).withDisadvantage().ac(15).rerollMisses(["reroll", "add-d20"]).onHit(1, d8).mean()).toThrow(/disadvantage/);
   });
 });
 
 describe("AttackBuilder.sample under the new modes agrees with the exact mean", () => {
-  const specs: MissRerollSpec[] = ["advantage", ["advantage", "add-d20"], ["reroll", "add-d20"], "add-d8"];
+  const specs: MissRerollSpec[] = ["advantage", ["advantage", "add-d20"], ["reroll", "add-d20"], "add-d8", "add-flat:10"];
   for (const roll of ["flat", "advantage", "disadvantage"] as Roll[]) {
     for (const spec of specs) {
       if (roll === "disadvantage" && typeof spec !== "string" && spec[0] !== "advantage") continue;
@@ -115,6 +120,20 @@ describe("review regressions", () => {
     expect(half.hit).toBeCloseTo(whole.hit, 12);
     expect(half.miss).toBeCloseTo(whole.miss, 12);
     expect(half.unspent).toBeCloseTo(whole.unspent, 12);
+  });
+
+  it("add-flat:10 (Guided Strike) never lands a natural 1 and keeps the bonus for a miss it cannot cover", () => {
+    // +5 vs 20: naturals 2..14 miss by 1..13; +10 covers naturals 5..14 (10 faces). A natural 1 and naturals 2..4 keep it.
+    const odds = missRerollOdds(d20.plus(5).ac(20), "add-flat:10");
+    expect(odds.hit).toBeCloseTo(10 / 20, 12);
+    expect(odds.unspent).toBeCloseTo(4 / 20, 12);
+    expect(odds.miss).toBeCloseTo(4 / 20, 12);
+    // A natural 1 the bonus would otherwise cover (+15 vs 20: every natural misses by at most 4) stays a miss.
+    const always = missRerollOdds(d20.plus(15).ac(20), "add-flat:10");
+    expect(always.miss).toBeCloseTo(1 / 20, 12);
+    expect(always.unspent).toBeCloseTo(1 / 20, 12);
+    const sampled = d20.plus(15).ac(20).rerollMisses("add-flat:10").onHit(1, d8).sample({ die: () => 1, chance: () => false });
+    expect(sampled.outcome).toBe("miss");
   });
 
   it("stores its own copy of a mode list", () => {

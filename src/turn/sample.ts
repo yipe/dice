@@ -7,7 +7,7 @@
  * walk took; a row with no dice structure picks a draw by its mass and draws its total from the
  * draw's PMF (a "chip", no dice).
  */
-import { addDieSides, isAddDie, modesOf } from "../builder/miss-reroll";
+import { isAddDie, modesOf, rescueOf, type Rescue } from "../builder/miss-reroll";
 import { AttackBuilder } from "../builder/attack";
 import type { AttackSample } from "../builder/attack";
 import { ParsedRollBuilder, RollBuilder } from "../builder/roll";
@@ -390,9 +390,9 @@ export function sampleTurn(plan: TurnPlan, eps: number, rng: Rng): Trace {
       const nextReroll = step.rerolls.find((each) => fired[each.slot] === null);
       let rerolled: number | undefined;
       if (nextReroll !== undefined && outcome === "miss" && attack !== undefined) {
-        // An add-die reroll is spent only on a miss its die can cover; otherwise the miss stands and the die stays.
+        // A rescue (add-dN, add-flat:N) is spent only on a miss it can cover; otherwise the miss stands and the rescue stays.
         const again = isAddDie(nextReroll.mode)
-          ? attack.builder.sampleRescue(attack.sample, addDieSides(modesOf(nextReroll.mode)[0]) as number, rng, roller.context)
+          ? attack.builder.sampleRescue(attack.sample, rescueOf(modesOf(nextReroll.mode)[0]) as Rescue, rng, roller.context)
           : attack.builder.sampleMissReroll(attack.sample, nextReroll.mode, rng, roller.context);
         if (again !== undefined) {
           attack = { builder: attack.builder, sample: again };

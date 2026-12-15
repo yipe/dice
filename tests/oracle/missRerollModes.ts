@@ -10,7 +10,7 @@ export interface ModesCase {
   /** The natural face at or above which a landing roll crits; 21 = never. */
   critRange: number;
   roll: "flat" | "advantage" | "disadvantage" | "elven";
-  modes: readonly ("reroll" | "add-d20" | "advantage" | "add-d4" | "add-d6" | "add-d8" | "add-d10" | "add-d12")[];
+  modes: readonly ("reroll" | "add-d20" | "advantage" | "add-d4" | "add-d6" | "add-d8" | "add-d10" | "add-d12" | `add-flat:${number}`)[];
 }
 
 export interface ModesOdds {
@@ -55,6 +55,16 @@ export function modesOdds(c: ModesCase): ModesOdds {
       return;
     }
     const mode = c.modes[at];
+    const addFlat = /^add-flat:(\d+)$/.exec(mode);
+    if (addFlat !== null) {
+      // A flat bonus is spent only where it covers the shortfall and never on a natural 1; then the roll always lands.
+      const short = c.ac - (natural + bonus);
+      if (natural === 1 || short > Number(addFlat[1])) {
+        out.miss += p;
+        out.unspent += p;
+      } else out[natural >= c.critRange ? "crit" : "hit"] += p;
+      return;
+    }
     const addDie = /^add-d(\d+)$/.exec(mode);
     if (addDie !== null && mode !== "add-d20") {
       const sides = Number(addDie[1]);

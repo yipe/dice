@@ -44,25 +44,45 @@ export function addDieSides(mode: MissRerollMode): number | undefined {
   return match === null ? undefined : Number(match[1]);
 }
 
-/** Whether `spec` is a single `add-dN` die (a rescue that may leave a miss unspent). */
-export function isAddDie(spec: MissRerollSpec): boolean {
-  const modes = modesOf(spec);
-  return modes.length === 1 && addDieSides(modes[0]) !== undefined;
+/** The bonus of an `add-flat:N` mode, or undefined for any other mode (or a malformed one: `N` must be a positive whole number). */
+export function addFlatBonus(mode: MissRerollMode): number | undefined {
+  const match = /^add-flat:([1-9]\d*)$/.exec(mode);
+  return match === null ? undefined : Number(match[1]);
 }
 
-const KNOWN_MODES: readonly string[] = ["reroll", "add-d20", "advantage", "add-d4", "add-d6", "add-d8", "add-d10", "add-d12"];
+/**
+ * What a rescue mode adds to a missed total: an `add-dN` die (`sides`) or an `add-flat:N` bonus (`flat`). Either is spent only on a
+ * miss it can cover. Undefined for a mode that rolls the d20 again.
+ */
+export type Rescue = { readonly sides: number } | { readonly flat: number };
 
-/** @throws for an unknown or empty spec, or an `add-dN` die composed with another mode. */
+/** The {@link Rescue} of `mode`, or undefined for a mode that rolls the d20 again. */
+export function rescueOf(mode: MissRerollMode): Rescue | undefined {
+  const sides = addDieSides(mode);
+  if (sides !== undefined) return { sides };
+  const flat = addFlatBonus(mode);
+  return flat === undefined ? undefined : { flat };
+}
+
+/** Whether `spec` is a single rescue, `add-dN` or `add-flat:N` (one that may leave a miss unspent). */
+export function isAddDie(spec: MissRerollSpec): boolean {
+  const modes = modesOf(spec);
+  return modes.length === 1 && rescueOf(modes[0]) !== undefined;
+}
+
+const KNOWN_MODES: readonly string[] = ["reroll", "add-d20", "advantage", "add-d4", "add-d6", "add-d8", "add-d10", "add-d12", "add-flat:N"];
+
+/** @throws for an unknown or empty spec, or an `add-dN` die or `add-flat:N` bonus composed with another mode. */
 export function assertMissRerollSpec(spec: MissRerollSpec): void {
   const modes = modesOf(spec);
   if (modes.length === 0) throw new Error("rerollMisses: a mode list must name at least one mode.");
   for (const mode of modes) {
-    if (!KNOWN_MODES.includes(mode as string)) {
+    if (!KNOWN_MODES.includes(mode as string) && addFlatBonus(mode) === undefined) {
       throw new Error(`rerollMisses: unknown mode "${String(mode)}"; use ${KNOWN_MODES.map((m) => `"${m}"`).join(", ")}.`);
     }
   }
-  if (modes.length > 1 && modes.some((mode) => addDieSides(mode) !== undefined)) {
-    throw new Error("rerollMisses: an add-dN die cannot be composed with another mode.");
+  if (modes.length > 1 && modes.some((mode) => rescueOf(mode) !== undefined)) {
+    throw new Error("rerollMisses: an add-dN die or add-flat:N bonus cannot be composed with another mode.");
   }
 }
 
@@ -132,8 +152,8 @@ function dieCdf(root: RollConfig): number[] {
 export function missRerollOdds(check: RerollCheck, spec: MissRerollSpec, eps: number = 0): MissRerollOdds {
   assertMissRerollSpec(spec);
   const modes = modesOf(spec);
-  const sides = addDieSides(modes[0]);
-  if (sides !== undefined) return rescueOdds(check, sides, eps);
+  const rescue = rescueOf(modes[0]);
+  if (rescue !== undefined) return rescueOdds(check, rescue, eps);
   const legacy = modes.length === 1 && (modes[0] === "reroll" || modes[0] === "add-d20");
   const mode = modes[0];
   if (!legacy && check.rollType === "disadvantage" && modes.length > 1 && mode !== "advantage") {
@@ -191,12 +211,14 @@ export function missRerollOdds(check: RerollCheck, spec: MissRerollSpec, eps: nu
 }
 
 /**
- * The odds of a miss rolled again by a die of `sides` added to its total (`add-dN`). Over the natural roll `k` the check
- * keeps and each bonus total `b`: a natural 1 is never covered; a total short of the AC by `s` is covered where `1 <= s <= sides`,
- * with probability `(sides - s + 1) / sides`, and spends the die either way; a larger shortfall leaves the miss and the die.
- * The covered roll lands as a crit where the natural roll crits (or the check always crits), else as a hit.
+ * The odds of a miss rescued by a die of `sides` (`add-dN`) or a flat bonus (`add-flat:N`) added to its total. Over the natural
+ * roll `k` the check keeps and each bonus total `b`: a natural 1 is never covered; a total short of the AC by `s` is within reach
+ * where `s <= reach` (`sides`, or `N`) and spends the rescue: a die covers it with probability `(sides - s + 1) / sides`, a flat
+ * bonus always. A larger shortfall leaves the miss and the rescue. The covered roll lands as a crit where the natural roll crits
+ * (or the check always crits), else as a hit.
  */
-function rescueOdds(check: RerollCheck, sides: number, eps: number): MissRerollOdds {
+function rescueOdds(check: RerollCheck, rescue: Rescue, eps: number): MissRerollOdds {
+  const reach = "sides" in rescue ? rescue.sides : rescue.flat;
   const cdf = dieCdf(rerollDie(check));
   const F = (x: number): number => cdf[Math.min(20, Math.max(0, x))];
   const rollType = check.rollType;
@@ -219,13 +241,13 @@ function rescueOdds(check: RerollCheck, sides: number, eps: number): MissRerollO
       if (!(p > 0)) continue;
       const short = ac - (k + total + check.modifier);
       if (k !== 1 && short <= 0) continue; // not a miss
-      if (k === 1 || short > sides) {
+      if (k === 1 || short > reach) {
         out.miss += p;
         out.unspent += p;
         continue;
       }
       // A fractional AC leaves a fractional shortfall: the die must reach the next whole number.
-      const covered = (sides - Math.ceil(short) + 1) / sides;
+      const covered = "sides" in rescue ? (rescue.sides - Math.ceil(short) + 1) / rescue.sides : 1;
       if (critOnHit || k >= check.critThreshold) out.crit += p * covered;
       else out.hit += p * covered;
       out.miss += p * (1 - covered);

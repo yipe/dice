@@ -136,6 +136,17 @@ describe("Turn.rerollFirstMiss with advantage, composed modes and add-dN", () =>
     expect(covers.fireProbability("p")).toBeGreaterThan(0);
   });
 
+  it("a Guided Strike bonus (add-flat:10) skips a natural 1 and an uncoverable miss, and carries to the next attack", () => {
+    // +5 vs 20: the first attack spends it only on naturals 5..14; otherwise the second attack may.
+    const attack = d20.plus(5).ac(20).onHit(roll(1, d8).plus(3));
+    const t = turn([attack, attack]).rerollFirstMiss({ id: "g", mode: "add-flat:10" });
+    const covered = 10 / 20;
+    const keeps = 4 / 20; // a natural 1, or a miss by 11..13
+    const hit = 6 / 20; // naturals 15..20 (20 crits)
+    // P(spent) = P(first covered) + P(first keeps it) x P(second covered) + P(first hits) x P(second covered).
+    expect(t.fireProbability("g")).toBeCloseTo(covered + (keeps + hit) * covered, 12);
+  });
+
   it("pins the guide's examples", () => {
     const r7 = d20.plus(7).ac(16).onHit(roll(1, d8).plus(4));
     const t = turn([r7, r7]).onFirstHit(roll(2, d6));
