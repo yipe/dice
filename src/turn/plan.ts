@@ -3823,7 +3823,7 @@ export function buildPlan(
   };
 
   /**
-   * For an `add-dN` mode, the mass of the row's misses in `rowContext` the die is never spent on: the
+   * For an `add-dN` or `add-flat:N` mode, the mass of the row's misses in `rowContext` the rescue is never spent on: the
    * source's own `missRerollUnspentUnder`, else its builder's `missRerollUnspent`, else that of the builder `rollUnder` returns.
    */
   const missRerollUnspentOf = (sourceId: string, rowContext: RowContext | undefined, mode: MissRerollSpec): number => {
@@ -4094,7 +4094,7 @@ export function buildPlan(
     if (reroll?.unspent === undefined) {
       fixed.push(missDraw(missSlice, true));
     } else {
-      // An `add-dN` die is spent only on a miss it can cover: that miss is marked with the reroll's slot, the rest is
+      // An `add-dN` die or `add-flat:N` bonus is spent only on a miss it can cover: that miss is marked with the reroll's slot, the rest is
       // the row's plain miss and leaves the die unspent.
       const total = missSlice.mass();
       const rest = Math.min(1, reroll.unspent / total);

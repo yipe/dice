@@ -866,8 +866,9 @@ export class Turn {
    * The first watched miss is rolled again, once per turn: Heroic Inspiration (`mode: "reroll"`, the
    * default: the kept d20 is replaced and the new roll stands) or 2014 Lucky (`"add-d20"`: one more
    * d20, the best kept), Master Duelist (`"advantage"`), a list of modes rolled in turn at the one miss
-   * (`["advantage", "add-d20"]`), or Precision (`"add-d4"` .. `"add-d12"`: a die added to the total,
-   * spent only on a miss it can cover). Call it again to stack: a miss goes to the first unspent reroll, in call
+   * (`["advantage", "add-d20"]`), Precision (`"add-d4"` .. `"add-d12"`: a die added to the total,
+   * spent only on a miss it can cover) or Guided Strike (`"add-flat:10"`: a flat bonus added to the total,
+   * spent only on a miss it covers, never a natural 1). Call it again to stack: a miss goes to the first unspent reroll, in call
    * order, and a reroll that still misses is final. A rerolled hit or crit is a landing for every
    * rider and condition. `fireProbability(id)` is P(spent).
    *

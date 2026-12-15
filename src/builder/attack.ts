@@ -9,7 +9,7 @@ import { scaleValue } from "../pmf/sample";
 import { AmbiguousCritDoublingError } from "../parser/scaleDice";
 import type { ACBuilder } from "./ac";
 import { dieNodeFromConfig, naturalDieConfig, pmfFromRollBuilder, rerollablePool, resolveRootD20 } from "./ast";
-import { addDieSides, assertMissRerollSpec, isAddDie, missRerollCheckExpression, missRerollOdds, missRerollOf, modesOf } from "./miss-reroll";
+import { assertMissRerollSpec, isAddDie, missRerollCheckExpression, missRerollOdds, missRerollOf, modesOf, rescueOf, type Rescue } from "./miss-reroll";
 import { readCheckDice, sampleDie, type RollSample, type SampledDie } from "./sample";
 import { splitAtThreshold } from "./prob";
 import { checkExpression, rootDieExpression } from "./expression";
@@ -618,8 +618,8 @@ export class AttackBuilder implements CheckBuilder, ContextualSource {
   }
 
   /**
-   * The mass of this attack's misses in `context` that an `add-dN` mode (Precision) never spends its die on: a natural 1, or
-   * a total short of the AC by more than the die's faces. Those misses stay misses and keep the die; every other miss
+   * The mass of this attack's misses in `context` that an `add-dN` mode (Precision) or `add-flat:N` mode (Guided Strike) never
+   * spends its rescue on: a natural 1, or a total short of the AC by more than the die's faces or the flat bonus. Those misses stay misses and keep the die; every other miss
    * is {@link missRerolled}. 0 for any other mode and for an always-hit check.
    */
   missRerollUnspent(mode: MissRerollSpec, context?: RowContext, eps: number = 0): number {
@@ -867,7 +867,7 @@ export class AttackBuilder implements CheckBuilder, ContextualSource {
       throw new Error("sampleMissReroll() needs an attack check with a d20 natural roll.");
     }
     if (isAddDie(mode)) {
-      const rescued = attack.sampleRescue(first, addDieSides(modesOf(mode)[0]) as number, rng, context);
+      const rescued = attack.sampleRescue(first, rescueOf(modesOf(mode)[0]) as Rescue, rng, context);
       if (rescued !== undefined) return rescued;
       // The die is not spent: the miss stands, with the damage a miss deals.
       return attack.finishSample("miss", 0, first.check, rng, context);
@@ -913,22 +913,26 @@ export class AttackBuilder implements CheckBuilder, ContextualSource {
   }
 
   /**
-   * `first`, a sampled miss, with an `add-dN` die (Precision) added to its total: the die is rolled where the total is short
-   * of the AC by at most `sides` and the natural roll is not a 1, and the roll lands iff the die covers the shortfall (a crit where the
-   * natural roll crits). The die is listed last, `rescue: true`. `undefined` where the die is not spent.
+   * `first`, a sampled miss, with an `add-dN` die (Precision; `rescue` its sides, or `{ sides }`) or an `add-flat:N` bonus (Guided
+   * Strike; `{ flat }`) added to its total. The rescue is spent where the total is short of the AC by at most the die's sides or the
+   * bonus and the natural roll is not a 1: the die is rolled and the roll lands iff it covers the shortfall, a flat bonus always lands
+   * it (a crit where the natural roll crits). A die is listed last, `rescue: true`; a flat bonus rolls none. `undefined` where the
+   * rescue is not spent.
    */
-  sampleRescue(first: AttackSample, sides: number, rng: Rng, context?: RowContext): AttackSample | undefined {
+  sampleRescue(first: AttackSample, rescue: number | Rescue, rng: Rng, context?: RowContext): AttackSample | undefined {
+    const spec: Rescue = typeof rescue === "number" ? { sides: rescue } : rescue;
     const attack = context ? this.inContext(context) : this;
     const check = attack.check;
     const { naturals, bonus } = readCheckDice(check, first.check);
     const natural = naturals.find((n) => first.check[n.index].kept)?.face ?? Math.max(...naturals.map((n) => n.face));
     const short = ((check as ACBuilder | AlwaysCritBuilder).attackConfig.ac ?? 0) - (natural + check.modifier + bonus);
-    if (natural === 1 || short > sides) return undefined;
-    const face = rng.die(sides);
-    const dice: SampledDie[] = [...first.check, { sides, face, kept: true, rescue: true }];
-    let outcome: AttackSample["outcome"] = "miss";
-    if (face >= short) outcome = check instanceof AlwaysCritBuilder || natural >= check.critThreshold ? "crit" : "hit";
-    return attack.finishSample(outcome, natural, dice, rng, context);
+    if (natural === 1 || short > ("sides" in spec ? spec.sides : spec.flat)) return undefined;
+    const landed = (face: number): AttackSample["outcome"] =>
+      face >= short ? (check instanceof AlwaysCritBuilder || natural >= check.critThreshold ? "crit" : "hit") : "miss";
+    if ("flat" in spec) return attack.finishSample(landed(spec.flat), natural, [...first.check], rng, context);
+    const face = rng.die(spec.sides);
+    const dice: SampledDie[] = [...first.check, { sides: spec.sides, face, kept: true, rescue: true }];
+    return attack.finishSample(landed(face), natural, dice, rng, context);
   }
 
   /**
