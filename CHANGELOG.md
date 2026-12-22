@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A d20 reroll beside advantage, disadvantage or elven accuracy rerolls one die, not each.** PHB 2014 p.173: "When you have advantage or disadvantage and something in the game, such as the halfling's Lucky trait, lets you reroll or replace the d20, you can reroll or replace only one of the dice." XPHB: "only one die, not both." `d20.reroll(1).withAdvantage()` (`hd20 > hd20`) and `d20RollPMF(type, true)` reroll the lowest die showing a rerollable face. Advantage mean 14.1420625 → 14.13375 (P(natural 1) 1/160000 → 1/8000), disadvantage 7.8079375 → 7.7925, elven accuracy 15.72497 → 15.713125. A flat roll, a die with a minimum and no reroll, and three dice each written with its own reroll are unchanged.
+- `sample()` follows the same rule: a d20 check with a reroll beside a roll type rerolls only the lowest die showing a rerollable face, so sampled totals still follow the PMF.
+
+### Known limitation
+
+- `toExpression()` still prints `d20.reroll(1).withAdvantage()` as `hd20 > hd20`. `parse()` reads that string as two separately rerolled dice (the old distribution), because the grammar's `>` compares independent operands and cannot spell one reroll across them. Use the builder's own PMF, not `parse(toExpression())`, for these checks.
 
 ## [0.27.0] - 2026-11-28
 

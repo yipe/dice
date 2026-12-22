@@ -1,6 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { d20 } from "../src/builder/factory";
 import { pmfFromRollBuilder } from "../src/builder/ast";
+import type { Rng } from "../src/common/rng";
+
+/** rng whose die() answers come from a queue (in order). */
+const dice = (faces: number[]): Rng => ({
+  die: (sides) => {
+    const f = faces.shift();
+    if (f === undefined || f > sides)
+      throw new Error(`bad script ${f} for d${sides}`);
+    return f;
+  },
+  chance: () => {
+    throw new Error("chance() not expected");
+  },
+});
 
 /**
  * PHB 2014 p.173: "When you have advantage or disadvantage and something in the game, such as the
@@ -40,5 +54,36 @@ describe("a d20 reroll beside advantage or disadvantage rerolls one die", () => 
       1,
       12,
     );
+  });
+
+  it("sampling rerolls one die: the lowest showing a 1", () => {
+    // Faces 1 and 20, then the reroll of the 1 shows 1 again: one reroll, and the 1 stays.
+    const adv = d20
+      .reroll(1)
+      .withAdvantage()
+      .sample(dice([1, 20, 1, 20]));
+    expect(adv.total).toBe(20);
+    expect(adv.dice.filter((x) => x.reroll)).toHaveLength(1);
+    expect(
+      d20
+        .reroll(1)
+        .withDisadvantage()
+        .sample(dice([1, 20, 1, 20])).total,
+    ).toBe(1);
+  });
+
+  it("sampling with two 1s rerolls one and keeps the other", () => {
+    expect(
+      d20
+        .reroll(1)
+        .withDisadvantage()
+        .sample(dice([1, 1, 20])).total,
+    ).toBe(1);
+    expect(
+      d20
+        .reroll(1)
+        .withAdvantage()
+        .sample(dice([1, 1, 20])).total,
+    ).toBe(20);
   });
 });
