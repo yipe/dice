@@ -1,5 +1,5 @@
 import { PMF } from "../";
-import { d20RollPMF } from "./d20";
+import { d20RollPMF, liftWithOneReroll } from "./d20";
 import { builderPMFCache } from "./factory";
 import type {
   AddNode,
@@ -333,13 +333,12 @@ const d20RollLiftCache = PMF.createCache(500);
 
 /**
  * Resolve a d20-shaped die (honoring reroll/minimum/explode via {@link resolveSingleDie}) then
- * lift it into advantage/disadvantage/elven accuracy. Each of the 2 or 3 rolls compared is an
- * independent draw from that SAME resolved marginal — so a Halfling Lucky reroll or a
- * Trance-of-Order floor applies per-die, matching RAW (you reroll/floor each d20 you roll, not
- * just a single "representative" one). This generalizes {@link d20RollPMF}, which only ever
- * modeled the plain-uniform-plus-reroll-1 case; callers that resolve a die with no minimum/
- * explode/deeper reroll get bit-identical results to `d20RollPMF` (verified: the reroll-only
- * formula below reduces to the same closed form).
+ * lift it into advantage/disadvantage/elven accuracy. A minimum floors each die you roll (Trance of
+ * Order), so the 2 or 3 rolls compared are independent draws from the floored marginal. A reroll
+ * (Halfling Lucky) is not per die: "you can reroll or replace only one of the dice" (PHB 2014
+ * p.173; XPHB "only one die, not both"), so a die with a reroll and no explode lifts through
+ * {@link liftWithOneReroll}. This generalizes {@link d20RollPMF}, which models the plain-uniform
+ * and reroll-1 cases; a die with no minimum/explode/deeper reroll resolves bit-identically to it.
  *
  * Deliberately ignores any caller-facing output-precision `eps` (matching `d20RollPMF`'s own
  * contract): this builds the FOUNDATIONAL check-die distribution, where every face carries real
@@ -357,6 +356,12 @@ export function resolveD20Roll(die: DieNode, rollType: RollType | undefined): PM
   const cacheKey = `${getASTSignature(die)}|${type}`;
   const cached = d20RollLiftCache.get(cacheKey);
   if (cached) return cached;
+
+  if (Math.floor(die.reroll || 0) > 0 && !(Math.floor(die.explode || 0) > 0)) {
+    const lifted = liftWithOneReroll(die.sides, die.reroll!, Math.max(0, Math.floor(die.minimum || 0)), type, defaultEps);
+    d20RollLiftCache.set(cacheKey, lifted);
+    return lifted;
+  }
 
   const support = [...base.support()].sort((a, b) => a - b);
   const out = new Map<number, number>();
