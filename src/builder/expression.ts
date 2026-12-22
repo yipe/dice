@@ -187,6 +187,8 @@ export function printNode(node: ExpressionNode, options: PrintOptions = {}): str
     case "keep":
       return printKeep(node, options);
     case "d20Roll": {
+      // A reroll beside a roll type rerolls one die (PHB p.173, `liftWithOneReroll`), and the grammar has no spelling for that:
+      // `hd20 > hd20` parses as two rerolled dice. It is printed for display; the builder's PMF is the distribution.
       const operand = atom(printNode(node.child));
       if (node.rollType === "advantage") return `${operand} > ${operand}`;
       if (node.rollType === "disadvantage") return `${operand} < ${operand}`;

@@ -16,7 +16,7 @@ const cacheKeyMap: Record<string, string> = {
 /** Lift a single d20 PMF into advantage, disadvantage, or elven (triple-advantage). */
 export function d20RollPMF(
   rollType: RollType | undefined,
-  rerollOne: boolean = false
+  rerollOne: boolean = false,
 ): PMF {
   rollType = rollType || "flat";
   const cacheKeyLookup = `${rollType}-${rerollOne ? "reroll" : "flat"}`;
@@ -32,6 +32,11 @@ export function d20RollPMF(
   if (!rollType || rollType === "flat") {
     pmfCache.set(cacheKey, base);
     return base;
+  }
+  if (rerollOne) {
+    const lifted = liftWithOneReroll(20, 1, 0, rollType, 0);
+    pmfCache.set(cacheKey, lifted);
+    return lifted;
   }
 
   const p: number[] = new Array(21).fill(0); // indices 1..20
@@ -76,4 +81,49 @@ export function d20PMF(rerollOne: boolean): PMF {
   const result = PMF.fromMap(m, EPS);
   pmfCache.set(cacheKey, result);
   return result;
+}
+
+/**
+ * A d20 rolled with advantage, disadvantage or elven accuracy whose faces `1..reroll` may be
+ * rerolled once, with ONE die rerolled, not each. PHB 2014 p.173: "When you have advantage or
+ * disadvantage and something in the game, such as the halfling's Lucky trait, lets you reroll or
+ * replace the d20, you can reroll or replace only one of the dice. You choose which one." XPHB:
+ * "you can reroll or replace only one die, not both." The die rerolled is the lowest one showing a
+ * rerollable face (the best choice for every roll type), and the new roll is kept. `minimum`
+ * floors each die after any reroll, as {@link resolveSingleDie} does.
+ */
+export function liftWithOneReroll(
+  sides: number,
+  reroll: number,
+  minimum: number,
+  rollType: Exclude<RollType, "flat">,
+  eps: number = EPS,
+): PMF {
+  const s = Math.max(1, Math.floor(sides));
+  const k = Math.min(Math.max(0, Math.floor(reroll)), s);
+  const floor = (face: number) => Math.max(face, minimum);
+  const count = rollType === "elven accuracy" ? 3 : 2;
+  const best = rollType === "disadvantage" ? Math.min : Math.max;
+  const out = new Map<number, number>();
+  const add = (value: number, p: number) =>
+    out.set(value, (out.get(value) ?? 0) + p);
+  const tupleP = Math.pow(1 / s, count);
+  const faces: number[] = new Array(count).fill(1);
+  for (;;) {
+    const lowest = Math.min(...faces);
+    if (lowest <= k) {
+      const rest = [...faces];
+      rest.splice(rest.indexOf(lowest), 1);
+      const kept = best(...rest.map(floor));
+      for (let face = 1; face <= s; face++)
+        add(best(kept, floor(face)), tupleP / s);
+    } else {
+      add(best(...faces.map(floor)), tupleP);
+    }
+    let i = 0;
+    while (i < count && faces[i] === s) faces[i++] = 1;
+    if (i === count) break;
+    faces[i]++;
+  }
+  return PMF.fromMap(out, eps);
 }

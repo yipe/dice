@@ -79,14 +79,19 @@ describe("d20WithRollTypePMF", () => {
       const pmf = d20RollPMF("advantage", true);
       const normalMean = d20RollPMF("flat", true).mean();
       expect(pmf.mean()).toBeGreaterThan(normalMean);
-      expect(pmf.mean()).toBeCloseTo(14.1420625, 5);
+      // One die rerolled, not each (PHB 2014 p.173): independent rerolls gave 14.1420625.
+      expect(pmf.mean()).toBeCloseTo(14.13375, 9);
+      // Two 1s: one is rerolled and the other stays a 1, so a natural 1 needs both 1s and a rerolled 1.
+      expect(pmf.pAt(1)).toBeCloseTo(1 / 8000, 15);
     });
 
     it('should handle "disadvantage"', () => {
       const pmf = d20RollPMF("disadvantage", true);
       const normalMean = d20RollPMF("flat", true).mean();
       expect(pmf.mean()).toBeLessThan(normalMean);
-      expect(pmf.mean()).toBeCloseTo(7.8079375);
+      // Two 1s: the reroll replaces one, and the lower die is still the other 1 (independent rerolls gave 7.8079375).
+      expect(pmf.mean()).toBeCloseTo(7.7925, 9);
+      expect(pmf.pAt(1)).toBeCloseTo(0.00725, 15);
     });
 
     it('should handle "elven accuracy"', () => {
@@ -96,8 +101,9 @@ describe("d20WithRollTypePMF", () => {
       );
       const normalMean = d20RollPMF("flat", true).mean();
       expect(pmf.mean()).toBeGreaterThan(normalMean);
-      expect(pmf.mean()).toBeCloseTo(15.72497);
-      expect(pmf.mean()).toBeCloseTo(parsedPMF.mean(), 5);
+      expect(pmf.mean()).toBeCloseTo(15.713125, 9);
+      // Three dice each written with its own reroll are three rerolls; elven accuracy with one reroll is one (PHB p.173).
+      expect(parsedPMF.mean()).toBeCloseTo(15.7249703125, 9);
     });
   });
 

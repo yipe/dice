@@ -157,6 +157,32 @@ export function sampleDie(die: DieNode, rng: Rng): { face: number; dice: Sampled
   return { face: total, dice };
 }
 
+/**
+ * The `n` dice of an advantage, disadvantage or elven-accuracy d20 with a reroll, of which ONE is
+ * rerolled (PHB 2014 p.173: "you can reroll or replace only one of the dice"): the lowest die
+ * showing a rerollable face, once, keeping the new roll; `minimum` floors each die after. The
+ * sampling twin of `liftWithOneReroll`.
+ */
+function sampleOneReroll(die: DieNode, n: number, rng: Rng): RollSample[] {
+  const sides = Math.max(1, Math.floor(die.sides));
+  const rerollAtOrBelow = Math.min(Math.max(0, Math.floor(die.reroll ?? 0)), sides);
+  const minimum = Math.max(0, Math.floor(die.minimum ?? 0));
+  const faces = Array.from({ length: n }, () => rng.die(sides));
+  const lowest = faces.indexOf(Math.min(...faces));
+  return faces.map((face, i) => {
+    const dice: SampledDie[] = [];
+    let reroll: { reroll: true } | undefined;
+    if (i === lowest && face <= rerollAtOrBelow) {
+      dice.push({ sides, face, kept: false });
+      face = rng.die(sides);
+      reroll = { reroll: true };
+    }
+    face = Math.max(face, minimum);
+    dice.push({ sides, face, kept: true, ...reroll });
+    return { total: face, dice };
+  });
+}
+
 /** The highest total wins; ties go to the earliest roll. `lowest` flips the comparison. */
 function keepBest(rolls: readonly RollSample[], lowest = false): RollSample {
   let best = 0;
@@ -242,6 +268,11 @@ export function sampleNode(node: ExpressionNode, rng: Rng): RollSample {
 
     case "d20Roll": {
       const n = node.rollType === "elven accuracy" ? 3 : 2;
+      const only = node.child.type === "sum" && Math.floor(node.child.count) === 1 ? node.child.child : node.child;
+      const die = only.type === "die" ? only : undefined;
+      if (die && Math.floor(die.reroll ?? 0) > 0 && !(Math.floor(die.explode ?? 0) > 0)) {
+        return keepBest(sampleOneReroll(die, n, rng), node.rollType === "disadvantage");
+      }
       const rolls = Array.from({ length: n }, () => sampleNode(node.child, rng));
       return keepBest(rolls, node.rollType === "disadvantage");
     }
