@@ -16,7 +16,7 @@ const cacheKeyMap: Record<string, string> = {
 /** Lift a single d20 PMF into advantage, disadvantage, or elven (triple-advantage). */
 export function d20RollPMF(
   rollType: RollType | undefined,
-  rerollOne: boolean = false
+  rerollOne: boolean = false,
 ): PMF {
   rollType = rollType || "flat";
   const cacheKeyLookup = `${rollType}-${rerollOne ? "reroll" : "flat"}`;
@@ -97,7 +97,7 @@ export function liftWithOneReroll(
   reroll: number,
   minimum: number,
   rollType: Exclude<RollType, "flat">,
-  eps: number = EPS
+  eps: number = EPS,
 ): PMF {
   const s = Math.max(1, Math.floor(sides));
   const k = Math.min(Math.max(0, Math.floor(reroll)), s);
@@ -115,7 +115,8 @@ export function liftWithOneReroll(
       const rest = [...faces];
       rest.splice(rest.indexOf(lowest), 1);
       const kept = best(...rest.map(floor));
-      for (let face = 1; face <= s; face++) add(best(kept, floor(face)), tupleP / s);
+      for (let face = 1; face <= s; face++)
+        add(best(kept, floor(face)), tupleP / s);
     } else {
       add(best(...faces.map(floor)), tupleP);
     }

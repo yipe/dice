@@ -36,6 +36,9 @@ describe("a d20 reroll beside advantage or disadvantage rerolls one die", () => 
   it("a minimum still floors each die after the reroll", () => {
     const pmf = pmfFromRollBuilder(d20.reroll(1).minimum(10).withAdvantage());
     expect(Math.min(...pmf.support())).toBe(10);
-    expect([...pmf.support()].reduce((p, k) => p + pmf.pAt(k), 0)).toBeCloseTo(1, 12);
+    expect([...pmf.support()].reduce((p, k) => p + pmf.pAt(k), 0)).toBeCloseTo(
+      1,
+      12,
+    );
   });
 });
